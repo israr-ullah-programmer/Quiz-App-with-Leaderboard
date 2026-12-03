@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7fb">
+    <meta name="description" content="Play quick quizzes, learn something new, and climb the leaderboard.">
+    <title>Quizly — Play, learn, climb</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <button class="brand" type="button" aria-label="Quizly home" data-view="home">
+          <span class="brand-mark" aria-hidden="true">Q</span>
+          <span>quizly<span class="brand-dot">.</span></span>
+        </button>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-link is-active" type="button" data-view="home" aria-current="page">Explore</button>
+          <button class="nav-link" type="button" data-view="leaderboard">Leaderboard</button>
+        </nav>
+        <div class="profile-area">
+          <span class="header-points"><span aria-hidden="true">✦</span> <span id="header-points">0</span> pts</span>
+          <button class="avatar-button" id="profile-button" type="button" aria-label="Set your player name">?</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="view" id="home-view" aria-labelledby="welcome-title">
+          <section class="welcome-row">
+            <div>
+              <p class="eyebrow"><span class="live-dot" aria-hidden="true"></span> YOUR DAILY BRAIN BOOST</p>
+              <h1 id="welcome-title">A little curiosity<br>goes a <span class="accent-text">long way.</span></h1>
+              <p class="welcome-copy">Pick a topic, trust your instincts, and see how you stack up.</p>
+            </div>
+            <aside class="streak-card" aria-label="Your quiz stats">
+              <span class="streak-icon" aria-hidden="true">✦</span>
+              <div>
+                <p class="streak-label">YOUR BEST SCORE</p>
+                <p class="streak-value"><span id="best-score">0</span> <span>pts</span></p>
+                <p class="streak-caption" id="attempt-count">Your first quiz is waiting</p>
+              </div>
+            </aside>
+          </section>
+
+          <section class="content-layout" aria-label="Quiz dashboard">
+            <div class="quiz-column">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">FIND YOUR NEXT CHALLENGE</p>
+                  <h2>Explore quizzes</h2>
+                </div>
+                <label class="sr-only" for="category-filter">Filter quizzes by category</label>
+                <select id="category-filter" class="filter-select">
+                  <option value="all">All topics</option>
+                </select>
+              </div>
+              <div class="quiz-grid" id="quiz-grid"></div>
+            </div>
+
+            <aside class="side-column">
+              <section class="side-card leaderboard-preview">
+                <div class="side-card-heading">
+                  <div>
+                    <p class="eyebrow">THE COMMUNITY</p>
+                    <h2>Top players</h2>
+                  </div>
+                  <span class="trophy-icon" aria-hidden="true">♛</span>
+                </div>
+                <div id="preview-leaderboard"></div>
+                <button class="text-button" type="button" data-view="leaderboard">See leaderboard <span aria-hidden="true">→</span></button>
+              </section>
+              <section class="tip-card">
+                <span class="tip-spark" aria-hidden="true">✳</span>
+                <p class="tip-label">A QUICK TIP</p>
+                <p class="tip-copy">Correct answers earn points. The faster you answer, the more bonus points you get.</p>
+              </section>
+            </aside>
+          </section>
+        </section>
+
+        <section class="view leaderboard-view" id="leaderboard-view" aria-labelledby="leaderboard-title" hidden>
+          <div class="leaderboard-header">
+            <p class="eyebrow">A LITTLE FRIENDLY COMPETITION</p>
+            <h1 id="leaderboard-title">The <span class="accent-text">leaderboard.</span></h1>
+            <p class="welcome-copy">Every great score starts with one good guess.</p>
+          </div>
+          <section class="leaderboard-card">
+            <div class="leaderboard-controls">
+              <div>
+                <p class="eyebrow">HALL OF FAME</p>
+                <h2>Top scores</h2>
+              </div>
+              <div class="control-group">
+                <label for="leaderboard-category">Topic</label>
+                <select id="leaderboard-category" class="filter-select">
+                  <option value="all">All topics</option>
+                </select>
+              </div>
+            </div>
+            <div class="leaderboard-table-wrap">
+              <table>
+                <thead>
+                  <tr><th scope="col">RANK</th><th scope="col">PLAYER</th><th scope="col">TOPIC</th><th scope="col">SCORE</th></tr>
+                </thead>
+                <tbody id="leaderboard-rows"></tbody>
+              </table>
+              <div class="empty-state" id="leaderboard-empty" hidden>
+                <span aria-hidden="true">✦</span>
+                <h3>No scores just yet</h3>
+                <p>Play a quiz and your score will show up here.</p>
+                <button class="button button-primary" type="button" data-view="home">Find a quiz</button>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <section class="view play-view" id="play-view" aria-labelledby="question-title" hidden></section>
+        <section class="view result-view" id="result-view" aria-labelledby="result-title" hidden></section>
+      </main>
+      <footer class="site-footer"><span class="brand-mini">quizly<span class="brand-dot">.</span></span><span>Made for curious minds.</span></footer>
+    </div>
+
+    <dialog class="name-dialog" id="name-dialog" aria-labelledby="name-dialog-title">
+      <form method="dialog" id="name-form">
+        <button class="dialog-close" type="button" id="close-dialog" aria-label="Close">×</button>
+        <span class="dialog-mark" aria-hidden="true">Q</span>
+        <p class="eyebrow">BEFORE WE BEGIN</p>
+        <h2 id="name-dialog-title">What should we call you?</h2>
+        <p class="dialog-copy">Your name will appear next to your scores on this device.</p>
+        <label class="sr-only" for="player-name">Player name</label>
+        <input id="player-name" name="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Your name" required>
+        <p class="form-error" id="name-error" role="alert"></p>
+        <button class="button button-primary dialog-submit" type="submit">Let's play <span aria-hidden="true">→</span></button>
+      </form>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
