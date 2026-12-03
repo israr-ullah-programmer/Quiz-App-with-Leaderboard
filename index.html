@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#f6f7fb">
     <meta name="description" content="Play quick quizzes, learn something new, and climb the leaderboard.">
     <title>Quizly — Play, learn, climb</title>
-    <link rel="stylesheet" href="styles.css">
-    <script src="app.js" defer></script>
+    <link rel="stylesheet" href="styles.css?v=accounts">
+    <script src="app.js?v=accounts" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -22,7 +22,8 @@
         </nav>
         <div class="profile-area">
           <span class="header-points"><span aria-hidden="true">✦</span> <span id="header-points">0</span> pts</span>
-          <button class="avatar-button" id="profile-button" type="button" aria-label="Set your player name">?</button>
+          <button class="text-button signout-button" id="signout-button" type="button" hidden>Sign out</button>
+          <button class="avatar-button" id="profile-button" type="button" aria-label="Sign in or create an account">?</button>
         </div>
       </header>
 
@@ -123,16 +124,35 @@
     </div>
 
     <dialog class="name-dialog" id="name-dialog" aria-labelledby="name-dialog-title">
-      <form method="dialog" id="name-form">
+      <form id="auth-form">
         <button class="dialog-close" type="button" id="close-dialog" aria-label="Close">×</button>
         <span class="dialog-mark" aria-hidden="true">Q</span>
-        <p class="eyebrow">BEFORE WE BEGIN</p>
-        <h2 id="name-dialog-title">What should we call you?</h2>
-        <p class="dialog-copy">Your name will appear next to your scores on this device.</p>
-        <label class="sr-only" for="player-name">Player name</label>
-        <input id="player-name" name="player-name" type="text" maxlength="20" autocomplete="nickname" placeholder="Your name" required>
+        <p class="eyebrow" id="auth-eyebrow">JOIN THE COMMUNITY</p>
+        <h2 id="name-dialog-title">Create your account</h2>
+        <p class="dialog-copy" id="auth-description">Save your scores and join the leaderboard from any browser.</p>
+        <div class="auth-field" id="auth-name-field">
+          <label for="auth-name">Display name</label>
+          <input id="auth-name" name="name" type="text" maxlength="20" autocomplete="name" placeholder="Your name" enterkeyhint="next" required>
+        </div>
+        <div class="auth-field">
+          <label for="auth-email">Email address</label>
+          <input id="auth-email" name="email" type="email" maxlength="254" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="you@example.com" enterkeyhint="next" required>
+        </div>
+        <div class="auth-field">
+          <label for="auth-password">Password</label>
+          <div class="password-control">
+            <input id="auth-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" enterkeyhint="done" required>
+            <button class="password-toggle" id="password-toggle" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+          <p class="field-hint" id="password-hint">Use at least 12 characters. A password manager can create one for you.</p>
+        </div>
+        <label class="privacy-consent" id="email-consent-field" for="email-consent">
+          <input id="email-consent" name="emailConsent" type="checkbox" required>
+          <span>I agree to share my email address and display name with <strong>israranone@gmail.com</strong> for signup notifications, and my quiz results for score notifications. Passwords are never emailed. Email delivery depends on the server being configured.</span>
+        </label>
         <p class="form-error" id="name-error" role="alert"></p>
-        <button class="button button-primary dialog-submit" type="submit">Let's play <span aria-hidden="true">→</span></button>
+        <button class="button button-primary dialog-submit" id="auth-submit" type="submit">Create account</button>
+        <button class="auth-mode-toggle" id="auth-mode-toggle" type="button">Already have an account? Sign in</button>
       </form>
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

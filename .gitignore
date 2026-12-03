@@ -1,0 +1,4 @@
+__pycache__/
+quizly.sqlite3
+quizly.sqlite3-shm
+quizly.sqlite3-wal

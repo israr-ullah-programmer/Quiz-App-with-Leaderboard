@@ -91,15 +91,19 @@ const quizzes = [
   }
 ];
 
-const STORAGE = { name: "quizly-player", scores: "quizly-scores" };
 const state = {
-  playerName: readStorage(STORAGE.name, ""),
-  scores: readStorage(STORAGE.scores, []),
+  user: null,
+  csrfToken: "",
+  personalStats: { totalPoints: 0, bestScore: 0, quizzesPlayed: 0 },
+  accountRequestId: 0,
+  authMode: "signup",
+  scores: [],
   currentQuiz: null,
   questionIndex: 0,
   selectedAnswer: null,
   correctCount: 0,
   points: 0,
+  isSubmitting: false,
   secondsLeft: 20,
   timerId: null,
   pendingQuizId: null,
@@ -112,7 +116,20 @@ const elements = {
   play: document.querySelector("#play-view"),
   result: document.querySelector("#result-view"),
   dialog: document.querySelector("#name-dialog"),
-  nameInput: document.querySelector("#player-name"),
+  authForm: document.querySelector("#auth-form"),
+  authName: document.querySelector("#auth-name"),
+  authEmail: document.querySelector("#auth-email"),
+  authPassword: document.querySelector("#auth-password"),
+  authConsent: document.querySelector("#email-consent"),
+  authNameField: document.querySelector("#auth-name-field"),
+  authConsentField: document.querySelector("#email-consent-field"),
+  authTitle: document.querySelector("#name-dialog-title"),
+  authEyebrow: document.querySelector("#auth-eyebrow"),
+  authDescription: document.querySelector("#auth-description"),
+  authSubmit: document.querySelector("#auth-submit"),
+  authModeToggle: document.querySelector("#auth-mode-toggle"),
+  passwordHint: document.querySelector("#password-hint"),
+  passwordToggle: document.querySelector("#password-toggle"),
   nameError: document.querySelector("#name-error"),
   quizGrid: document.querySelector("#quiz-grid"),
   categoryFilter: document.querySelector("#category-filter"),
@@ -122,31 +139,11 @@ const elements = {
   previewLeaderboard: document.querySelector("#preview-leaderboard"),
   headerPoints: document.querySelector("#header-points"),
   profileButton: document.querySelector("#profile-button"),
+  signoutButton: document.querySelector("#signout-button"),
   bestScore: document.querySelector("#best-score"),
   attemptCount: document.querySelector("#attempt-count"),
   toast: document.querySelector("#toast")
 };
-
-function readStorage(key, fallback) {
-  try {
-    const stored = localStorage.getItem(key);
-    return stored === null ? fallback : JSON.parse(stored);
-  } catch (error) {
-    console.error(`Could not read ${key} from local storage.`, error);
-    return fallback;
-  }
-}
-
-function writeStorage(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch (error) {
-    console.error(`Could not save ${key} to local storage.`, error);
-    showToast("Your browser couldn't save this change.");
-    return false;
-  }
-}
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -161,15 +158,78 @@ function showToast(message) {
   state.toastId = window.setTimeout(() => elements.toast.classList.remove("is-visible"), 2800);
 }
 
+async function apiRequest(path, options = {}) {
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  if (options.body) headers.set("Content-Type", "application/json");
+  if (options.method && options.method !== "GET" && state.csrfToken) {
+    headers.set("X-CSRF-Token", state.csrfToken);
+  }
+  const requestOptions = { ...options, headers };
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    requestOptions.signal = AbortSignal.timeout(10000);
+  }
+  const response = await fetch(path, requestOptions);
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new Error(`The quiz server returned an invalid response (${response.status}).`, { cause: error });
+  }
+  if (!response.ok) {
+    const error = new Error(payload.error || `The quiz server returned ${response.status}.`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+async function loadAccount() {
+  const requestId = ++state.accountRequestId;
+  try {
+    const account = await apiRequest("/api/me");
+    if (requestId !== state.accountRequestId) return;
+    state.user = account.user;
+    state.personalStats = account.stats;
+    state.csrfToken = account.csrfToken;
+    render();
+  } catch (error) {
+    if (requestId !== state.accountRequestId) return;
+    if (error.status === 401) {
+      state.user = null;
+      state.csrfToken = "";
+      state.personalStats = { totalPoints: 0, bestScore: 0, quizzesPlayed: 0 };
+      render();
+      return;
+    }
+    console.error("Could not load the signed-in account.", error);
+    showToast("Account details unavailable. Please refresh.");
+  }
+}
+
+async function loadScores() {
+  try {
+    const scores = await apiRequest("/api/scores");
+    if (!Array.isArray(scores)) throw new TypeError("The quiz server returned an invalid score list.");
+    const serverIds = new Set(scores.map((entry) => entry.id));
+    const justSaved = state.scores.filter((entry) => !serverIds.has(entry.id));
+    state.scores = [...scores, ...justSaved];
+    render();
+  } catch (error) {
+    console.error("Could not load scores from the quiz server.", error);
+    showToast("Leaderboard unavailable. Start the server and refresh.");
+  }
+}
+
 function updateProfile() {
-  const personalScores = state.scores.filter((entry) => entry.name === state.playerName);
-  const best = personalScores.reduce((maximum, entry) => Math.max(maximum, entry.score), 0);
-  elements.profileButton.textContent = state.playerName ? state.playerName.trim().charAt(0).toUpperCase() : "?";
-  elements.profileButton.setAttribute("aria-label", state.playerName ? `Player: ${state.playerName}. Change name` : "Set your player name");
-  elements.headerPoints.textContent = String(personalScores.reduce((sum, entry) => sum + entry.score, 0));
-  elements.bestScore.textContent = String(best);
-  elements.attemptCount.textContent = personalScores.length
-    ? `${personalScores.length} ${personalScores.length === 1 ? "quiz played" : "quizzes played"}`
+  const playerName = state.user ? state.user.name : "";
+  elements.profileButton.textContent = playerName ? playerName.trim().charAt(0).toUpperCase() : "?";
+  elements.profileButton.setAttribute("aria-label", state.user ? `Signed in as ${playerName}` : "Sign in or create an account");
+  elements.signoutButton.hidden = !state.user;
+  elements.headerPoints.textContent = String(state.personalStats.totalPoints);
+  elements.bestScore.textContent = String(state.personalStats.bestScore);
+  elements.attemptCount.textContent = state.personalStats.quizzesPlayed
+    ? `${state.personalStats.quizzesPlayed} ${state.personalStats.quizzesPlayed === 1 ? "quiz played" : "quizzes played"}`
     : "Your first quiz is waiting";
 }
 
@@ -256,6 +316,14 @@ function showView(viewName) {
 }
 
 function startQuiz(quizId) {
+  if (state.isSubmitting) {
+    showToast("Your score is still being saved.");
+    return;
+  }
+  if (!state.user) {
+    openAuthDialog(quizId);
+    return;
+  }
   const quiz = quizzes.find((entry) => entry.id === quizId);
   if (!quiz) {
     showToast("That quiz isn't available.");
@@ -357,33 +425,55 @@ function goToNextQuestion() {
     state.questionIndex += 1;
     renderQuestion();
   } else {
-    finishQuiz();
+    document.querySelector("#next-question").disabled = true;
+    void finishQuiz();
   }
 }
 
-function finishQuiz() {
+async function finishQuiz() {
+  if (state.isSubmitting) return;
+  state.isSubmitting = true;
   stopTimer();
-  const attempt = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: state.playerName,
-    categoryId: state.currentQuiz.id,
-    score: state.points,
-    correct: state.correctCount,
-    total: state.currentQuiz.questions.length,
-    date: new Date().toISOString()
-  };
-  state.scores.push(attempt);
-  writeStorage(STORAGE.scores, state.scores);
+  let savedAttempt = null;
+  try {
+    const response = await apiRequest("/api/scores", {
+      method: "POST",
+      body: JSON.stringify({
+        categoryId: state.currentQuiz.id,
+        score: state.points,
+        correct: state.correctCount,
+        total: state.currentQuiz.questions.length
+      })
+    });
+    if (!response || !Number.isInteger(response.id) || !Number.isInteger(response.rank)) {
+      throw new TypeError("The quiz server did not return a saved score.");
+    }
+    savedAttempt = response;
+    state.scores.unshift(savedAttempt);
+    state.personalStats.totalPoints += savedAttempt.score;
+    state.personalStats.bestScore = Math.max(state.personalStats.bestScore, savedAttempt.score);
+    state.personalStats.quizzesPlayed += 1;
+    if (!savedAttempt.emailSent) {
+      showToast("Score saved, but the result email could not be sent.");
+    }
+  } catch (error) {
+    console.error("Could not save the quiz score.", error);
+    showToast("Score not saved. Check the server and try again.");
+  } finally {
+    state.isSubmitting = false;
+  }
   render();
+  const rank = savedAttempt ? `#${savedAttempt.rank}` : "—";
   elements.result.innerHTML = `
     <div class="result-icon" aria-hidden="true">${state.correctCount === state.currentQuiz.questions.length ? "✦" : "✓"}</div>
     <p class="eyebrow">QUIZ COMPLETE · ${state.currentQuiz.title.toUpperCase()}</p>
-    <h1 id="result-title">${state.correctCount === state.currentQuiz.questions.length ? "Perfectly done!" : "Nice work, " + escapeHTML(state.playerName) + "!"}</h1>
+    <h1 id="result-title">${state.correctCount === state.currentQuiz.questions.length ? "Perfectly done!" : "Nice work, " + escapeHTML(state.user.name) + "!"}</h1>
     <p class="result-subtitle">Every question is a chance to learn something new.</p>
+    <p class="result-subtitle">${savedAttempt?.emailSent ? "Your result was emailed to the app owner." : savedAttempt ? "Your score is on the leaderboard; the email notification could not be sent." : "Your score could not be saved to the leaderboard."}</p>
     <div class="result-score-card" aria-label="Your results">
       <div class="result-stat"><strong>${state.points.toLocaleString()}</strong><span>POINTS EARNED</span></div>
       <div class="result-stat"><strong>${state.correctCount}/${state.currentQuiz.questions.length}</strong><span>CORRECT ANSWERS</span></div>
-      <div class="result-stat"><strong>#${getRankedScores(state.currentQuiz.id).findIndex((entry) => entry.id === attempt.id) + 1}</strong><span>YOUR RANK</span></div>
+      <div class="result-stat"><strong>${rank}</strong><span>${savedAttempt ? "YOUR RANK" : "NOT SAVED"}</span></div>
     </div>
     <div class="result-actions">
       <button class="button button-primary" type="button" data-action="retry">Play again <span aria-hidden="true">↻</span></button>
@@ -394,33 +484,99 @@ function finishQuiz() {
   showView("result");
 }
 
-function openNameDialog(quizId = null) {
-  state.pendingQuizId = quizId;
+function setAuthMode(mode) {
+  state.authMode = mode;
+  const isSignup = mode === "signup";
+  elements.authTitle.textContent = isSignup ? "Create your account" : "Welcome back";
+  elements.authEyebrow.textContent = isSignup ? "JOIN THE COMMUNITY" : "GOOD TO SEE YOU";
+  elements.authDescription.textContent = isSignup
+    ? "Save your scores and join the leaderboard from any browser."
+    : "Sign in to continue to your quizzes and scores.";
+  elements.authNameField.hidden = !isSignup;
+  elements.authName.required = isSignup;
+  elements.authConsentField.hidden = !isSignup;
+  elements.authConsent.required = isSignup;
+  elements.authPassword.minLength = isSignup ? 12 : 0;
+  elements.authPassword.autocomplete = isSignup ? "new-password" : "current-password";
+  elements.authPassword.type = "password";
+  elements.passwordToggle.textContent = "Show";
+  elements.passwordToggle.setAttribute("aria-label", "Show password");
+  elements.passwordToggle.setAttribute("aria-pressed", "false");
+  elements.passwordHint.hidden = !isSignup;
+  elements.authSubmit.textContent = isSignup ? "Create account" : "Sign in";
+  elements.authModeToggle.textContent = isSignup
+    ? "Already have an account? Sign in"
+    : "New to Quizly? Create an account";
   elements.nameError.textContent = "";
-  elements.nameInput.value = state.playerName;
-  elements.dialog.showModal();
-  elements.nameInput.focus();
+  elements.authName.setAttribute("aria-invalid", "false");
+  elements.authEmail.setAttribute("aria-invalid", "false");
+  elements.authPassword.setAttribute("aria-invalid", "false");
 }
 
-function savePlayerName(event) {
+function openAuthDialog(quizId = null, mode = "signup") {
+  state.pendingQuizId = quizId;
+  setAuthMode(mode);
+  elements.authPassword.value = "";
+  elements.dialog.showModal();
+  (mode === "signup" ? elements.authName : elements.authEmail).focus();
+}
+
+async function submitAuth(event) {
   event.preventDefault();
-  const name = elements.nameInput.value.trim();
-  if (!name) {
-    elements.nameError.textContent = "Please enter a name to continue.";
-    elements.nameInput.focus();
-    return;
+  if (!elements.authForm.reportValidity()) return;
+  const isSignup = state.authMode === "signup";
+  const payload = {
+    email: elements.authEmail.value.trim(),
+    password: elements.authPassword.value
+  };
+  if (isSignup) {
+    payload.name = elements.authName.value.trim();
+    payload.emailConsent = elements.authConsent.checked;
   }
-  if (name.length > 20) {
-    elements.nameError.textContent = "Please use 20 characters or fewer.";
-    elements.nameInput.focus();
-    return;
+  elements.authSubmit.disabled = true;
+  elements.authSubmit.textContent = isSignup ? "Creating account…" : "Signing in…";
+  elements.nameError.textContent = "";
+  try {
+    const result = await apiRequest(isSignup ? "/api/auth/signup" : "/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    state.accountRequestId += 1;
+    state.user = result.user;
+    state.personalStats = result.stats;
+    state.csrfToken = result.csrfToken;
+    elements.authPassword.value = "";
+    elements.dialog.close();
+    render();
+    const quizId = state.pendingQuizId;
+    state.pendingQuizId = null;
+    if (quizId) startQuiz(quizId);
+  } catch (error) {
+    elements.nameError.textContent = error.message || "Sign in failed. Please try again.";
+  } finally {
+    elements.authSubmit.disabled = false;
+    elements.authSubmit.textContent = state.authMode === "signup" ? "Create account" : "Sign in";
   }
-  state.playerName = name;
-  writeStorage(STORAGE.name, name);
-  elements.dialog.close();
-  render();
-  if (state.pendingQuizId) startQuiz(state.pendingQuizId);
-  state.pendingQuizId = null;
+}
+
+async function signOut() {
+  elements.signoutButton.disabled = true;
+  try {
+    await apiRequest("/api/auth/logout", { method: "POST", body: "{}" });
+    state.accountRequestId += 1;
+    state.user = null;
+    state.csrfToken = "";
+    state.personalStats = { totalPoints: 0, bestScore: 0, quizzesPlayed: 0 };
+    state.pendingQuizId = null;
+    showView("home");
+    render();
+    showToast("You have signed out.");
+  } catch (error) {
+    console.error("Could not sign out.", error);
+    showToast(error.message || "Could not sign out. Please try again.");
+  } finally {
+    elements.signoutButton.disabled = false;
+  }
 }
 
 function populateCategoryFilters() {
@@ -439,7 +595,7 @@ document.addEventListener("click", (event) => {
   }
   const quizButton = event.target.closest("[data-quiz]");
   if (quizButton) {
-    if (!state.playerName) openNameDialog(quizButton.dataset.quiz);
+    if (!state.user) openAuthDialog(quizButton.dataset.quiz);
     else startQuiz(quizButton.dataset.quiz);
     return;
   }
@@ -461,18 +617,37 @@ document.addEventListener("click", (event) => {
 
 elements.categoryFilter.addEventListener("change", renderQuizCards);
 elements.leaderboardCategory.addEventListener("change", renderLeaderboard);
-elements.profileButton.addEventListener("click", () => openNameDialog());
-document.querySelector("#name-form").addEventListener("submit", savePlayerName);
+elements.profileButton.addEventListener("click", () => {
+  if (!state.user) openAuthDialog();
+  else showToast(`Signed in as ${state.user.email}`);
+});
+elements.signoutButton.addEventListener("click", () => void signOut());
+elements.authForm.addEventListener("submit", (event) => void submitAuth(event));
+elements.authModeToggle.addEventListener("click", () => {
+  setAuthMode(state.authMode === "signup" ? "login" : "signup");
+});
+elements.passwordToggle.addEventListener("click", () => {
+  const reveal = elements.authPassword.type === "password";
+  elements.authPassword.type = reveal ? "text" : "password";
+  elements.passwordToggle.textContent = reveal ? "Hide" : "Show";
+  elements.passwordToggle.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+  elements.passwordToggle.setAttribute("aria-pressed", String(reveal));
+});
 document.querySelector("#close-dialog").addEventListener("click", () => {
   elements.dialog.close();
   state.pendingQuizId = null;
+  elements.authPassword.value = "";
 });
 elements.dialog.addEventListener("click", (event) => {
   if (event.target === elements.dialog) {
     elements.dialog.close();
     state.pendingQuizId = null;
+    elements.authPassword.value = "";
   }
 });
 
 populateCategoryFilters();
+setAuthMode("signup");
 render();
+void loadScores();
+void loadAccount();
